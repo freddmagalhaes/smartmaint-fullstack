@@ -11,6 +11,7 @@ const migrations = [
   require('./008_relatorios_onboarding'),
   require('./009_qrcode_offline'),
   require('./010_planos_comerciais'),
+  require('./011_nfse_transmissao'),
 ];
 
 const helpers = (q) => ({

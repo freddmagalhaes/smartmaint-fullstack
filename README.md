@@ -95,12 +95,13 @@ No Stripe: cadastre o webhook `https://SEU_DOMINIO/api/billing/webhook` com os e
 
 ## 🧾 NFS-e (Emissor Nacional)
 
-A emissão segue o padrão nacional (Sefin Nacional). O ambiente já está preparado:
+A emissão segue o padrão nacional (Sefin Nacional): a DPS é montada, assinada com o certificado A1 (XMLDSig) e transmitida por mTLS, com o XML autorizado e a chave de acesso guardados na nota. Para ativar:
 
 1. **Backoffice → Fiscal (NFS-e)**: dados do prestador (CNPJ, inscrição municipal, código IBGE do município, regime, código de tributação, alíquota de ISS e descrição do serviço) e um checklist do que falta.
 2. **Variáveis de ambiente**: certificado A1 em `NFSE_CERT_BASE64` (ou `NFSE_CERT_PATH`) e `NFSE_CERT_PASSWORD`, além de `NFSE_AMBIENTE` (`homologacao` ou `producao`). O certificado nunca é enviado pela interface.
 3. **Dados do tomador**: cada cliente preenche razão social, CNPJ e endereço em **Configurações → Empresa**.
-4. **Fila**: toda fatura paga gera uma NFS-e `Pendente`. A transmissão ao Emissor Nacional é ativada (`NFSE_ENABLED=true`) quando houver CNPJ, certificado e confirmação de que o município aderiu ao padrão nacional.
+4. **Fila**: toda fatura paga gera uma NFS-e `Pendente`. Com `NFSE_ENABLED=true`, a rotina de emissão (a cada 15 min, ou pelo botão no backoffice) transmite as pendentes: rejeição da Sefin vira `Erro` com código e mensagem; falha de rede mantém `Pendente` para tentar de novo sem reutilizar número de DPS.
+5. **Homologação primeiro**: `NFSE_AMBIENTE=homologacao` envia para a produção restrita (sem valor fiscal, leiaute 1.02); produção usa o leiaute 1.01 no endpoint atual. Para homologar de verdade faltam certificado A1 ICP-Brasil do CNPJ, inscrição municipal ativa, município aderente ao padrão nacional e dados fiscais (regime, código de tributação, alíquota) confirmados pelo contador.
 
 ## 📈 Logs e monitoramento
 

@@ -59,6 +59,11 @@ const config = {
     certBase64: process.env.NFSE_CERT_BASE64,
     certPath: process.env.NFSE_CERT_PATH,
     certPassword: process.env.NFSE_CERT_PASSWORD,
+    // Série própria da DPS (a 70000 é do Emissor Nacional web; não usar)
+    serie: Number(process.env.NFSE_SERIE) || 1,
+    // Só envie a inscrição municipal se o município tiver o cadastro no CNC (senão, E0120)
+    enviarIm: process.env.NFSE_ENVIAR_IM === 'true',
+    timeoutMs: Number(process.env.NFSE_TIMEOUT_MS) || 30000,
   },
   // Dados da empresa nos Termos de Uso e na Política de Privacidade (preencha quando o CNPJ sair)
   legal: {
