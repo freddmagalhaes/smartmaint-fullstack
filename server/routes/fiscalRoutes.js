@@ -1,7 +1,7 @@
 const express = require('express');
 const { query, buildUpdate } = require('../utils/routeHelpers');
 const { pageParams, paginate } = require('../utils/pagination');
-const { getReadiness } = require('../utils/nfse');
+const { getReadiness, processPendingNfse } = require('../utils/nfse');
 const { audit } = require('../utils/audit');
 const { requireMaster } = require('../middleware/rbac');
 const { parse, z, optionalText } = require('../utils/validate');
@@ -50,6 +50,11 @@ router.get('/admin/nfse', requireMaster, async (req, res) => {
     from: 'nfse n JOIN tenants t ON t.id = n.tenant_id JOIN invoices i ON i.id = n.invoice_id',
     where, params, orderBy: 'n.id DESC', page, pageSize,
   }));
+});
+
+// Dispara o processamento da fila de NFS-e pendentes (a rotina periódica faz o mesmo)
+router.post('/admin/nfse/processar', requireMaster, async (req, res) => {
+  res.json(await processPendingNfse());
 });
 
 module.exports = router;

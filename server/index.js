@@ -10,11 +10,13 @@ const db = require('./db');
 const { runMigrations } = require('./migrations');
 const { startBillingScheduler } = require('./utils/billing');
 const { startPreventiveScheduler } = require('./utils/preventive');
+const { startNfseScheduler } = require('./utils/nfse');
 
 const start = async () => {
   if (process.env.RUN_MIGRATIONS !== 'false') await runMigrations();
   startBillingScheduler();
   startPreventiveScheduler();
+  startNfseScheduler();
 
   const server = app.listen(config.port, () => {
     logger.info({ port: config.port }, 'Servidor SmartMaint iniciado');
