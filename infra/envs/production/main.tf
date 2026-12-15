@@ -37,15 +37,19 @@ module "smartmaint" {
   monthly_budget_usd       = var.monthly_budget_usd
   app_environment          = var.app_environment
 
-  # Produção: 2+ containers em zonas diferentes, banco Multi-AZ e backups de 14 dias
+  # Piloto assistido (opção B, mínimo): 1 NAT, 1 container pequeno e banco
+  # micro single-AZ, mantendo backup de 14 dias e proteção contra exclusão.
+  # Para crescer (B+/completo), basta virar estas variáveis: db_multi_az,
+  # nat_gateway_per_az, desired_count/max_count, task_cpu/task_memory e
+  # db_instance_class. Ver descrição do PR que introduziu estes valores.
   vpc_cidr                 = "10.20.0.0/16"
-  nat_gateway_per_az       = true
-  desired_count            = 2
-  max_count                = 6
-  task_cpu                 = 512
-  task_memory              = 1024
-  db_instance_class        = "db.t4g.small"
-  db_multi_az              = true
+  nat_gateway_per_az       = false
+  desired_count            = 1
+  max_count                = 2
+  task_cpu                 = 256
+  task_memory              = 512
+  db_instance_class        = "db.t4g.micro"
+  db_multi_az              = false
   db_backup_retention_days = 14
   db_deletion_protection   = true
 }
