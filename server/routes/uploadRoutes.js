@@ -64,11 +64,4 @@ fileRouter.get('/:tenant/:file', async (req, res) => {
   await sendFile(`${tenant}/${file}`, res);
 });
 
-// Arquivos enviados antes da separação por cliente (uploads/file-<uuid>.ext)
-fileRouter.get('/:file', async (req, res) => {
-  const { file } = req.params;
-  if (!/^file-[0-9a-f-]{36}\.(png|jpe?g|pdf)$/i.test(file)) return res.status(404).end();
-  await sendFile(file, res);
-});
-
 module.exports = { apiRouter, fileRouter, upload, saveUploadedFile };
