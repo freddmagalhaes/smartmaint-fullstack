@@ -10,6 +10,7 @@ process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test_fake';
 process.env.UPLOAD_DIR = path.join(os.tmpdir(), `smartmaint-test-uploads-${process.pid}`);
 process.env.RATE_LIMIT_LOGIN_MAX = '1000';
 process.env.RATE_LIMIT_SIGNUP_MAX = '1000';
+process.env.SIGNUP_ENABLED = 'true'; // cadastro público é opt-in; os testes exercitam o fluxo
 delete process.env.SMTP_HOST;
 delete process.env.S3_BUCKET;
 

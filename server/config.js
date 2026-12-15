@@ -74,8 +74,10 @@ const config = {
     dpoName: process.env.LEGAL_DPO_NAME || '',
   },
   signup: {
-    // Cadastro pelo próprio cliente (página /cadastro). Exige SMTP em produção para confirmar o e-mail.
-    enabled: process.env.SIGNUP_ENABLED !== 'false',
+    // Cadastro pelo próprio cliente (página /cadastro): desligado por padrão no piloto
+    // assistido (clientes criados pelo backoffice). Ligue com SIGNUP_ENABLED=true.
+    // Exige SMTP em produção para confirmar o e-mail.
+    enabled: process.env.SIGNUP_ENABLED === 'true',
     // Contas que nunca assinaram são apagadas após N dias (minimização de dados, LGPD)
     pendingRetentionDays: Number(process.env.SIGNUP_PENDING_RETENTION_DAYS) || 30,
   },
