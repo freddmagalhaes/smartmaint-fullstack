@@ -204,8 +204,8 @@ describe('preparação da NFS-e', () => {
   it('fatura paga entra na fila de NFS-e uma única vez', async () => {
     const [inv] = await db.query("INSERT INTO invoices (tenant_id, valor, vencimento, status, mes_ref) VALUES ('acme', 299.9, CURRENT_DATE, 'Pendente', '10/2026')");
     const root = api(tokens.root);
-    assert.equal((await root.put(`/api/admin/invoices/${inv.insertId}/status`).send({ status: 'Paga' })).status, 200);
-    assert.equal((await root.put(`/api/admin/invoices/${inv.insertId}/status`).send({ status: 'Paga' })).status, 200);
+    assert.equal((await root.put(`/api/admin/invoices/${inv.insertId}/status`).send({ status: 'Paga', motivo: 'pix' })).status, 200);
+    assert.equal((await root.put(`/api/admin/invoices/${inv.insertId}/status`).send({ status: 'Paga', motivo: 'pix' })).status, 200);
     const list = await root.get('/api/admin/nfse?status=Pendente');
     const notas = list.body.items.filter((n) => n.invoice_id === inv.insertId);
     assert.equal(notas.length, 1);

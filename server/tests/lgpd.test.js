@@ -126,7 +126,7 @@ describe('cadastro pelo próprio cliente', () => {
     assert.equal(sub.status, 201, JSON.stringify(sub.body));
     assert.equal((await api(sessionToken).get('/api/equipments')).status, 403, 'continua pendente até pagar');
 
-    const paid = await api(rootToken).put(`/api/admin/invoices/${sub.body.invoice_id}/status`).send({ status: 'Paga' });
+    const paid = await api(rootToken).put(`/api/admin/invoices/${sub.body.invoice_id}/status`).send({ status: 'Paga', motivo: 'pix' });
     assert.equal(paid.status, 200);
     assert.equal((await api(sessionToken).get('/api/equipments')).status, 200);
   });

@@ -43,18 +43,61 @@ router.post('/admin/invoices', requireBackoffice, async (req, res) => {
   res.status(201).json({ id: result.insertId, ...d });
 });
 
+// Formas de recebimento aceitas na baixa manual (pagamento fora do Stripe)
+const BAIXA_MANUAL_MOTIVOS = ['boleto', 'pix', 'transferencia', 'acordo', 'cortesia', 'outro'];
+
 router.put('/admin/invoices/:id/status', requireBackoffice, async (req, res) => {
   const invoiceId = idParam(req);
-  const { status } = parse(z.object({ status: z.enum(INVOICE_STATUSES) }), req.body);
-  if (status === 'Paga') {
+  const d = parse(z.object({
+    status: z.enum(INVOICE_STATUSES),
+    motivo: z.string().trim().max(500).optional(),
+    obs: z.string().trim().max(500).optional(),
+  }), req.body);
+  const [invoice] = await query('SELECT * FROM invoices WHERE id = ?', [invoiceId]);
+  if (!invoice) throw new HttpError(404, 'Fatura não encontrada');
+
+  if (d.status === 'Paga') {
+    // Baixa manual protegida: motivo obrigatório, validado no servidor
+    if (!BAIXA_MANUAL_MOTIVOS.includes(d.motivo)) {
+      throw new HttpError(400, 'Informe a forma de recebimento da baixa manual (boleto, Pix, transferência, acordo, cortesia ou outro).');
+    }
+    if (invoice.status === 'Paga') return res.json({ message: 'Fatura já estava paga' });
+    const por = req.user?.name || req.user?.email || null;
     // Mesma regra do webhook: baixa a fatura e reativa o cliente se não houver outras em atraso
-    const [exists] = await query('SELECT id FROM invoices WHERE id = ?', [invoiceId]);
-    if (!exists) throw new HttpError(404, 'Fatura não encontrada');
-    await markInvoicePaid(invoiceId, null);
-  } else {
-    assertAffected(await query('UPDATE invoices SET status = ?, paid_at = NULL WHERE id = ?', [status, invoiceId]), 'Fatura não encontrada');
+    await markInvoicePaid(invoiceId, null, { motivo: d.motivo, obs: d.obs || null, por });
+    await audit(req, {
+      action: 'baixa_manual', entity: 'invoice', entityId: invoiceId, tenantId: invoice.tenant_id,
+      changes: { motivo: d.motivo, obs: d.obs || null, valor: invoice.valor, mes_ref: invoice.mes_ref },
+    });
+    return res.json({ message: 'Baixa manual registrada' });
   }
-  await audit(req, { action: `status:${status}`, entity: 'invoice', entityId: invoiceId });
+
+  if (invoice.status === 'Paga') {
+    // Estorno de baixa manual: exige motivo e nunca vale para pagamento via Stripe
+    if (invoice.stripe_session_id || invoice.stripe_invoice_id) {
+      throw new HttpError(400, 'Fatura paga via Stripe não pode ser estornada pelo backoffice; use o reembolso no Stripe.');
+    }
+    if (!d.motivo || d.motivo.length < 3) {
+      throw new HttpError(400, 'Informe o motivo do estorno da baixa manual.');
+    }
+    const vencida = new Date(invoice.vencimento) < new Date(new Date().toISOString().slice(0, 10));
+    const novoStatus = vencida ? 'Atrasada' : 'Pendente';
+    await query(
+      `UPDATE invoices SET status = ?, paid_at = NULL, baixa_manual_motivo = NULL, baixa_manual_obs = NULL,
+         baixa_manual_por = NULL, baixa_manual_em = NULL WHERE id = ?`,
+      [novoStatus, invoiceId]
+    );
+    // NFS-e ainda pendente da fatura estornada não deve ser emitida
+    await query("UPDATE nfse SET status = 'Cancelada' WHERE invoice_id = ? AND status = 'Pendente'", [invoiceId]);
+    await audit(req, {
+      action: 'estorno_baixa_manual', entity: 'invoice', entityId: invoiceId, tenantId: invoice.tenant_id,
+      changes: { motivo: d.motivo, valor: invoice.valor, mes_ref: invoice.mes_ref, novo_status: novoStatus },
+    });
+    return res.json({ message: `Baixa manual estornada; fatura ${novoStatus.toLowerCase()}` });
+  }
+
+  assertAffected(await query('UPDATE invoices SET status = ?, paid_at = NULL WHERE id = ?', [d.status, invoiceId]), 'Fatura não encontrada');
+  await audit(req, { action: `status:${d.status}`, entity: 'invoice', entityId: invoiceId, tenantId: invoice.tenant_id });
   res.json({ message: 'Fatura atualizada' });
 });
 
