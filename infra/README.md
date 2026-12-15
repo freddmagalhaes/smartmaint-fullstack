@@ -5,9 +5,9 @@ GitHub Actions a cada commit na `main` que passa no CI. Não há chaves de acess
 assume um papel na AWS via OIDC.
 
 ```
-Internet ─► Route 53 ─► WAF ─► ALB (HTTPS, TLS 1.2+) ─► ECS Fargate (2+ containers, subnets privadas)
+Internet ─► Route 53 ─► WAF ─► ALB (HTTPS, TLS 1.2+) ─► ECS Fargate (1 container no piloto, subnets privadas)
                                                             │
-                         RDS MySQL 8 (Multi-AZ, criptografado, backups) ◄┤
+                         RDS MySQL 8 (single-AZ no piloto, criptografado, backups) ◄┤
                          S3 (fotos e anexos)                             ◄┤
                          Secrets Manager (senhas, Stripe, NFS-e)         ◄┤
                          SES (e-mails)                                   ◄┘
@@ -19,21 +19,25 @@ CloudWatch (logs, alarmes por e-mail) · AWS Budgets (alerta de custo) · ECR (i
 | `bootstrap/` | Bucket do estado do Terraform e provedor OIDC do GitHub (uma vez por conta) |
 | `modules/smartmaint/` | Toda a infraestrutura de um ambiente |
 | `envs/staging/` | Homologação: 1 container, banco simples, 1 NAT |
-| `envs/production/` | Produção: 2 a 6 containers, banco Multi-AZ, NAT por zona, proteção contra exclusão |
+| `envs/production/` | Produção do piloto (opção B): 1 container, banco micro single-AZ, 1 NAT, backup de 14 dias, proteção contra exclusão |
 | `scripts/ecs-run.sh` | Comandos avulsos no ambiente (criar usuário Root, trocar senha) |
 
 ## Custo estimado (região São Paulo, sa-east-1)
 
 Valores aproximados. Confira na [calculadora da AWS](https://calculator.aws/) antes de definir preços.
 
-| Item | Produção | Homologação |
+| Item | Produção (piloto, opção B) | Homologação |
 |---|---|---|
-| NAT Gateway | ~US$ 140 (2) | ~US$ 70 (1) |
-| RDS MySQL | ~US$ 100 (t4g.small Multi-AZ) | ~US$ 25 (t4g.micro) |
-| ECS Fargate | ~US$ 65 (2 × 0,5 vCPU/1 GB) | ~US$ 16 |
-| ALB | ~US$ 40 | ~US$ 35 |
-| WAF, CloudWatch, Secrets, S3, ECR | ~US$ 40 | ~US$ 25 |
-| **Total** | **~US$ 385/mês** | **~US$ 170/mês** |
+| NAT Gateway | ~US$ 70 (1) | ~US$ 70 (1) |
+| RDS MySQL | ~US$ 25 (t4g.micro single-AZ) | ~US$ 25 (t4g.micro) |
+| ECS Fargate | ~US$ 16 (1 × 0,25 vCPU/512 MB) | ~US$ 16 |
+| ALB | ~US$ 35 | ~US$ 35 |
+| WAF, CloudWatch, Secrets, S3, ECR | ~US$ 25 | ~US$ 25 |
+| **Total** | **~US$ 170/mês** | **~US$ 170/mês** |
+
+O desenho completo de produção (2 NAT, 2 containers de 0,5 vCPU/1 GB e RDS
+t4g.small Multi-AZ) fica em ~US$ 385/mês nestas mesmas estimativas; voltar a
+ele é só virar as variáveis em `envs/production/main.tf`.
 
 Tráfego de saída e e-mails (SES: US$ 0,10 por mil) são cobrados à parte. O alerta de custo
 (`monthly_budget_usd`) avisa por e-mail ao atingir 80% do valor e se a previsão do mês passar de 100%.
@@ -43,7 +47,8 @@ Para economizar no início, dá para publicar direto em produção sem homologa�
 
 - [Terraform](https://developer.hashicorp.com/terraform/install) 1.10 ou mais novo e
   [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html).
-- Um domínio (ex.: `smartmaint.com.br`, registrado no Registro.br).
+- Um domínio próprio para delegar o subdomínio do sistema (o piloto usa
+  `smartmaint.automacoes.tec.br`, subdomínio de `automacoes.tec.br`).
 - Acesso de administrador ao repositório no GitHub.
 
 ## 1. Contas AWS (boas práticas)
@@ -59,9 +64,10 @@ Para economizar no início, dá para publicar direto em produção sem homologa�
 
 ## 2. DNS no Route 53
 
-1. Na conta de **produção**: Route 53 > Hosted zones > Create hosted zone > `smartmaint.com.br`.
-2. No Registro.br, troque os servidores DNS do domínio pelos 4 servidores `NS` mostrados pela zona.
-3. Homologação (se for usar): na conta de **homologação** crie a zona `homolog.smartmaint.com.br`.
+1. Na conta de **produção**: Route 53 > Hosted zones > Create hosted zone > `smartmaint.automacoes.tec.br`.
+2. No DNS de `automacoes.tec.br`, crie um registro `NS` chamado `smartmaint` com os
+   4 servidores `NS` mostrados pela zona (delega só o subdomínio, sem mexer no site principal).
+3. Homologação (se for usar): na conta de **homologação** crie a zona `homolog.smartmaint.automacoes.tec.br`.
    Copie os 4 servidores `NS` dela e, na zona de produção, crie um registro `NS` chamado `homolog`
    com esses 4 valores.
 4. Anote o **Hosted zone ID** de cada zona (ex.: `Z0123456789ABCDEFGHIJ`).
@@ -88,7 +94,7 @@ terraform plan -out=plano.tfplan
 terraform apply plano.tfplan
 ```
 
-A criação leva cerca de 20 minutos (o banco Multi-AZ é a parte mais demorada). Na primeira
+A criação leva alguns minutos (o banco é a parte mais demorada). Na primeira
 execução, faça commit do arquivo `.terraform.lock.hcl` gerado em cada pasta: ele fixa as versões
 dos provedores. `backend.hcl` e `terraform.tfvars` ficam fora do Git.
 
