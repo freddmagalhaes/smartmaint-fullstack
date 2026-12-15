@@ -12,6 +12,7 @@ const migrations = [
   require('./009_qrcode_offline'),
   require('./010_planos_comerciais'),
   require('./011_nfse_transmissao'),
+  require('./012_baixa_manual'),
 ];
 
 const helpers = (q) => ({

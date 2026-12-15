@@ -16,6 +16,9 @@ import FiscalTab from './backoffice/FiscalTab';
 // Forma de pagamento da assinatura (Configurações → Faturamento do cliente)
 const BILLING_METHODS = { card: 'Cartão', pix_automatico: 'Pix Automático', boleto: 'Boleto', pix: 'Pix' };
 
+// Formas de recebimento da baixa manual (pagamento fora do Stripe)
+const BAIXA_MOTIVOS = { boleto: 'Boleto', pix: 'Pix', transferencia: 'Transferência', acordo: 'Acordo', cortesia: 'Cortesia', outro: 'Outro' };
+
 const Backoffice = () => {
   const { user, token, switchTenant, refreshTenants } = useAuth();
   const confirm = useConfirm();
@@ -29,6 +32,8 @@ const Backoffice = () => {
   const [form, setForm] = useState({});
   const [contractTenant, setContractTenant] = useState(null); // tenant being edited for contract
   const [contractForm, setContractForm] = useState({});
+  const [baixaInvoice, setBaixaInvoice] = useState(null); // fatura em baixa manual/estorno
+  const [baixaForm, setBaixaForm] = useState({ motivo: 'pix', obs: '' });
 
   const [saving, setSaving] = useState(false);
 
@@ -116,6 +121,21 @@ const Backoffice = () => {
   };
 
   const markInvoice = (id, s) => run(() => apiFetch(`/api/admin/invoices/${id}/status`, { method: 'PUT', body: { status: s } }), `Fatura → ${s}`);
+
+  const openBaixa = (inv) => { setBaixaInvoice(inv); setBaixaForm({ motivo: 'pix', obs: '' }); };
+  const openEstorno = (inv) => { setBaixaInvoice({ ...inv, estorno: true }); setBaixaForm({ motivo: '', obs: '' }); };
+
+  const submitBaixa = async (e) => {
+    e.preventDefault();
+    const body = baixaInvoice.estorno
+      ? { status: 'Pendente', motivo: baixaForm.motivo }
+      : { status: 'Paga', motivo: baixaForm.motivo, obs: baixaForm.obs || undefined };
+    const ok = await run(
+      () => apiFetch(`/api/admin/invoices/${baixaInvoice.id}/status`, { method: 'PUT', body }),
+      baixaInvoice.estorno ? 'Baixa manual estornada' : 'Baixa manual registrada'
+    );
+    if (ok) setBaixaInvoice(null);
+  };
 
   const activeClients = tenants.filter(t => t.status === 'Ativo').length;
   const totalUsers = tenants.reduce((a, t) => a + (t.users_count || 0), 0);
@@ -307,10 +327,16 @@ const Backoffice = () => {
                   <td style={{ padding: '14px 20px', fontSize: '14px' }}>{formatDate(inv.vencimento)}</td>
                   <td style={{ padding: '14px 20px' }}>
                     <span style={{ padding: '3px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: '700', background: `${getInvColor(inv.status)}15`, color: getInvColor(inv.status) }}>{inv.status}</span>
+                    {inv.status === 'Paga' && (inv.baixa_manual_motivo
+                      ? <span title={[inv.baixa_manual_obs, inv.baixa_manual_por && `por ${inv.baixa_manual_por}`].filter(Boolean).join(' · ')} style={{ marginLeft: '6px', padding: '3px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: '700', background: '#eff6ff', color: '#2563eb' }}>Manual · {BAIXA_MOTIVOS[inv.baixa_manual_motivo] || inv.baixa_manual_motivo}</span>
+                      : (inv.stripe_session_id || inv.stripe_invoice_id)
+                        ? <span style={{ marginLeft: '6px', padding: '3px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: '700', background: '#f5f3ff', color: '#7c3aed' }}>Stripe</span>
+                        : null)}
                   </td>
                   <td style={{ padding: '14px 20px' }}>
                     <div style={{ display: 'flex', gap: '6px' }}>
-                      {inv.status !== 'Paga' && <button onClick={() => markInvoice(inv.id, 'Paga')} style={{ background: '#d1fae5', border: 'none', padding: '4px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: '600', color: '#059669', cursor: 'pointer' }}>Pagar</button>}
+                      {inv.status !== 'Paga' && <button onClick={() => openBaixa(inv)} style={{ background: '#d1fae5', border: 'none', padding: '4px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: '600', color: '#059669', cursor: 'pointer' }}>Baixa manual</button>}
+                      {inv.status === 'Paga' && !inv.stripe_session_id && !inv.stripe_invoice_id && <button onClick={() => openEstorno(inv)} style={{ background: '#fff7ed', border: 'none', padding: '4px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: '600', color: '#c2410c', cursor: 'pointer' }}>Estornar</button>}
                       {inv.status === 'Pendente' && <button onClick={() => markInvoice(inv.id, 'Atrasada')} style={{ background: '#fee2e2', border: 'none', padding: '4px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: '600', color: '#dc2626', cursor: 'pointer' }}>Atrasar</button>}
                     </div>
                   </td>
@@ -421,6 +447,53 @@ const Backoffice = () => {
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', borderTop: '1px solid var(--border)', paddingTop: '16px' }}>
                 <button type="button" onClick={() => setModalType(null)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', fontWeight: '600', cursor: 'pointer' }}>Cancelar</button>
                 <button type="submit" className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+
+      {/* --- MODAL DE BAIXA MANUAL / ESTORNO --- */}
+      {baixaInvoice && (
+        <div className="modal-overlay">
+          <div className="premium-card fade-in modal-card" style={{ maxWidth: '480px', padding: '32px', background: 'white' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+              <h3 style={{ fontSize: '18px', fontWeight: '700' }}>{baixaInvoice.estorno ? 'Estornar baixa manual' : 'Baixa manual de fatura'}</h3>
+              <button onClick={() => setBaixaInvoice(null)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}><X size={20} /></button>
+            </div>
+            <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '14px 16px', marginBottom: '20px', fontSize: '14px' }}>
+              <p style={{ fontWeight: '700' }}>{baixaInvoice.tenant_name}</p>
+              <p style={{ color: 'var(--text-muted)' }}>{formatCurrency(baixaInvoice.valor)} · {baixaInvoice.mes_ref} · vencimento {formatDate(baixaInvoice.vencimento)}</p>
+              <p style={{ color: 'var(--text-muted)', marginTop: '8px' }}>
+                {baixaInvoice.estorno
+                  ? 'A fatura volta a ficar pendente ou atrasada, conforme o vencimento. O estorno fica registrado na auditoria.'
+                  : 'Use apenas para pagamento recebido fora do Stripe. A baixa fica registrada com seu nome na auditoria.'}
+              </p>
+            </div>
+            <form onSubmit={submitBaixa}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '20px' }}>
+                {baixaInvoice.estorno ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <label style={{ fontSize: '13px', fontWeight: '600' }}>Motivo do estorno *</label>
+                    <input required minLength={3} style={inputStyle} placeholder="Ex.: baixa feita por engano" value={baixaForm.motivo} onChange={e => setBaixaForm({ ...baixaForm, motivo: e.target.value })} />
+                  </div>
+                ) : (<>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <label style={{ fontSize: '13px', fontWeight: '600' }}>Forma de recebimento *</label>
+                    <select required style={inputStyle} value={baixaForm.motivo} onChange={e => setBaixaForm({ ...baixaForm, motivo: e.target.value })}>
+                      {Object.entries(BAIXA_MOTIVOS).map(([valor, rotulo]) => <option key={valor} value={valor}>{rotulo}</option>)}
+                    </select>
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <label style={{ fontSize: '13px', fontWeight: '600' }}>Observação</label>
+                    <input style={inputStyle} placeholder="Ex.: comprovante recebido em 14/12" value={baixaForm.obs} onChange={e => setBaixaForm({ ...baixaForm, obs: e.target.value })} />
+                  </div>
+                </>)}
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', borderTop: '1px solid var(--border)', paddingTop: '16px' }}>
+                <button type="button" onClick={() => setBaixaInvoice(null)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', fontWeight: '600', cursor: 'pointer' }}>Cancelar</button>
+                <button type="submit" className="btn-primary">{baixaInvoice.estorno ? 'Estornar baixa' : 'Confirmar baixa'}</button>
               </div>
             </form>
           </div>

@@ -65,7 +65,7 @@ describe('webhook do Stripe', () => {
   it('baixa manual pelo backoffice aplica a mesma regra', async () => {
     await db.query("UPDATE tenants SET status = 'Inadimplente' WHERE id = 'globex'");
     const [[invoice]] = await db.query("SELECT id FROM invoices WHERE tenant_id = 'globex'");
-    const res = await api(rootToken).put(`/api/admin/invoices/${invoice.id}/status`).send({ status: 'Paga' });
+    const res = await api(rootToken).put(`/api/admin/invoices/${invoice.id}/status`).send({ status: 'Paga', motivo: 'pix' });
     assert.equal(res.status, 200);
     const [[tenant]] = await db.query("SELECT status FROM tenants WHERE id = 'globex'");
     assert.equal(tenant.status, 'Ativo');

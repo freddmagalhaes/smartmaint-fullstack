@@ -8,10 +8,16 @@ const notifications = require('./notifications');
  * Marca a fatura como paga e, se o cliente estava bloqueado por inadimplência (ou em teste) e
  * não restaram faturas atrasadas, deixa o cliente ativo.
  */
-const markInvoicePaid = async (invoiceId, sessionId) => db.transaction(async (q) => {
+const markInvoicePaid = async (invoiceId, sessionId, manual = null) => db.transaction(async (q) => {
   const [invoice] = await q('SELECT id, tenant_id, status, valor FROM invoices WHERE id = ? FOR UPDATE', [invoiceId]);
   if (!invoice || invoice.status === 'Paga') return false;
-  await q("UPDATE invoices SET status = 'Paga', paid_at = NOW(), stripe_session_id = COALESCE(?, stripe_session_id) WHERE id = ?", [sessionId || null, invoiceId]);
+  await q(
+    `UPDATE invoices SET status = 'Paga', paid_at = NOW(), stripe_session_id = COALESCE(?, stripe_session_id),
+       baixa_manual_motivo = ?, baixa_manual_obs = ?, baixa_manual_por = ?,
+       baixa_manual_em = ${manual ? 'NOW()' : 'NULL'}
+     WHERE id = ?`,
+    [sessionId || null, manual?.motivo || null, manual?.obs || null, manual?.por || null, invoiceId]
+  );
   // Toda fatura paga gera uma NFS-e pendente; a emissão ocorre quando a integração fiscal estiver ativa
   await enqueueForInvoice(q, invoice);
   const [{ overdue }] = await q("SELECT COUNT(*) AS overdue FROM invoices WHERE tenant_id = ? AND status = 'Atrasada'", [invoice.tenant_id]);
